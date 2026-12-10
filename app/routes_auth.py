@@ -112,6 +112,11 @@ CALLER_WRITES = {
     # lead harvest: like an import (app/routes_harvest.py lets only owners pick paid Google Places searches)
     ("POST", "/api/harvest/estimate"), ("POST", "/api/harvest/jobs"), ("POST", "/api/harvest/jobs/{job_id}/start"),
     ("POST", "/api/harvest/jobs/{job_id}/pause"), ("POST", "/api/harvest/jobs/{job_id}/resume"), ("POST", "/api/harvest/jobs/{job_id}/cancel"),
+    # find clients (app/routes_find_clients.py): read the own website, competitors from own data (a paid search API only for
+    # owners / admins: the route checks), campaign ideas, searches, decision makers, add to a list; drafting first e-mails
+    ("POST", "/api/find-clients/website"), ("POST", "/api/find-clients/campaigns"), ("POST", "/api/find-clients/competitors"),
+    ("POST", "/api/find-clients/interpret"), ("POST", "/api/find-clients/search"), ("POST", "/api/find-clients/people"),
+    ("POST", "/api/find-clients/add"), ("POST", "/api/client-drafts/generate"), ("PUT", "/api/client-drafts/{draft_id}"),
 }
 # Templates (snippets, LinkedIn connection notes) are edited only by owners (any workspace) and workspace admins (their
 # own workspace; the template routes / workspace guard check which). Never by callers.
@@ -143,6 +148,8 @@ ADMIN_WRITES = {
     ("POST", "/api/calltracker/send"), ("POST", "/api/calltracker/reconcile"),   # integration kit: send now, missed-call check (same owner / own-admin check)
     ("POST", "/api/calltracker/connect/start"), ("POST", "/api/calltracker/connect/finish"),   # one-click DialHalo connect (same rule)
     ("POST", "/api/harvest/dnd"),         # DND numbers onto the do-not-contact list (app/routes_harvest.py: owners and admins only)
+    # the business profile, approving drafts and sending approved drafts (app/routes_find_clients.py, app/routes_client_outreach.py)
+    ("PUT", "/api/find-clients/profile"), ("POST", "/api/client-drafts/review"), ("POST", "/api/client-drafts/send"),
 }
 # LinkedIn agent per client account (app/linkedin_scope.py): an account's admins run their own account's agent, slots and
 # office computer (the routes cut to the admin's account, 404 for another's); callers / viewers only read its status.

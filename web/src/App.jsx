@@ -40,6 +40,10 @@ import SalesFunnel from "./pages/SalesFunnel.jsx";
 import Reports from "./pages/Reports.jsx";
 import Help from "./pages/Help.jsx";
 import ProspectSearch from "./pages/ProspectSearch.jsx";
+import FindClients from "./pages/findclients/FindClients.jsx";
+import DraftQueue from "./pages/findclients/DraftQueue.jsx";
+import WarmLeads from "./pages/WarmLeads.jsx";
+import CampaignCosts from "./pages/CampaignCosts.jsx";
 import { THEMES, getTheme, setTheme } from "./theme.js";
 import { DialogProvider } from "./Dialog.jsx";
 import { PageHeader, ToastProvider } from "./ui/index.js";
@@ -53,6 +57,10 @@ import { platform } from "./platformApi.js";
 const PAGES = [
   ["myday", "My day", MyDay, "calendarCheck"],
   ["dashboard", "Dashboard", Dashboard, "dashboard"],
+  ["findclients", "Find clients", FindClients, "sparkles"],
+  ["drafts", "Drafts to approve", DraftQueue, "mail"],
+  ["warm", "Warm leads", WarmLeads, "flame"],
+  ["costs", "Cost per result", CampaignCosts, "chart"],
   ["prospects", "Prospect search", ProspectSearch, "search"],
   ["leads", "Leads", Leads, "users"],
   ["hygiene", "Data hygiene", Hygiene, "sparkles"],
@@ -92,6 +100,7 @@ const PAGES = [
 // PAGES entry; when Analytics replaces Insights + Intelligence, drop those two from PAGES and alias them below.
 const GROUPS_ALL = [
   ["Today", ["myday", "dashboard"]],
+  ["Win clients", ["findclients", "drafts", "warm", "costs"]],
   ["Pipeline", ["prospects", "leads", "companies", "lists", "campaigns", "growth"]],
   ["Conversations", ["replies", "calls", "calllog", "leaderboard", "linkedin", "tasks", "meetings", "outbox"]],
   ["Content & automation", ["templates", "flows", "workflows", "stories", "prompts"]],
@@ -105,7 +114,7 @@ const OWNER_PAGES = new Set(["engine"]);
 // Pages for owners and workspace admins only (the server refuses callers and viewers).
 const MANAGER_PAGES = new Set(["emailcheck"]);
 // A login limited to some workspaces sees only pages built from its own workspace's leads (the server refuses the rest).
-const LIMITED_PAGES = new Set(["myday", "dashboard", "leads", "companies", "lists", "analytics", "funnel", "replies", "calls", "calllog", "leaderboard", "tasks", "meetings", "outbox", "templates", "setup", "help", "reports", "linkedin", "flows", "harvest", "emailcheck"]);
+const LIMITED_PAGES = new Set(["findclients", "drafts", "warm", "myday", "dashboard", "leads", "companies", "lists", "analytics", "funnel", "replies", "calls", "calllog", "leaderboard", "tasks", "meetings", "outbox", "templates", "setup", "help", "reports", "linkedin", "flows", "harvest", "emailcheck"]);
 const isLimited = (me) => me.role !== "owner" && ((me.workspaces || []).length > 0 || me.role === "admin");
 // A workspace admin also opens Integrations, for its own workspace's DialHalo connection (the server checks the workspace).
 const pageAllowed = (me, id) => (me.role === "owner" || !OWNER_PAGES.has(id)) && (!MANAGER_PAGES.has(id) || ["owner", "admin"].includes(me.role)) && (!isLimited(me) || LIMITED_PAGES.has(id) || (id === "integrations" && me.role === "admin"));

@@ -110,6 +110,15 @@ LIMITED_OK = {
     ("POST", "/api/harvest/jobs"), ("GET", "/api/harvest/jobs/{job_id}"), ("GET", "/api/harvest/jobs/{job_id}/results"),
     ("GET", "/api/harvest/jobs/{job_id}/export.csv"), ("GET", "/api/harvest/jobs/{job_id}/export.xlsx"), ("POST", "/api/harvest/jobs/{job_id}/start"), ("POST", "/api/harvest/jobs/{job_id}/pause"),
     ("POST", "/api/harvest/jobs/{job_id}/resume"), ("POST", "/api/harvest/jobs/{job_id}/cancel"), ("GET", "/api/harvest/dnd"), ("POST", "/api/harvest/dnd"),
+    # find clients: the login's own leads only, never the shared prospect database or a search API, no campaigns; the
+    # business profile is the login's own workspace's (app/routes_find_clients.py)
+    ("GET", "/api/find-clients/meta"), ("POST", "/api/find-clients/website"), ("GET", "/api/find-clients/profile"),
+    ("PUT", "/api/find-clients/profile"), ("POST", "/api/find-clients/campaigns"), ("POST", "/api/find-clients/competitors"),
+    ("POST", "/api/find-clients/interpret"), ("POST", "/api/find-clients/search"), ("POST", "/api/find-clients/people"),
+    ("POST", "/api/find-clients/add"),
+    # first-e-mail drafts and warm leads: rows of the login's own leads only (app/routes_client_outreach.py); the cost page is not here
+    ("GET", "/api/client-drafts"), ("POST", "/api/client-drafts/generate"), ("PUT", "/api/client-drafts/{draft_id}"),
+    ("POST", "/api/client-drafts/review"), ("POST", "/api/client-drafts/send"), ("GET", "/api/warm-leads"),
 }
 # The LinkedIn agent program's calls, for a pairing / slot token of a client account only (never a web login): its own
 # account's leads only (the token's workspaces; app/linkedin_scope.py).

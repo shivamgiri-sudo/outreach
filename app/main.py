@@ -719,6 +719,10 @@ def create_app(data_file: Path = DEFAULT_DATA_FILE, fetcher=polite_fetch, admin_
     app.include_router(make_calltracker_router(store, BASE_URL))
     from .routes_harvest import make_router as make_harvest_router
     app.include_router(make_harvest_router(store, campaign_io))          # lead harvest (keyword x location jobs)
+    from .routes_find_clients import make_router as make_find_clients_router
+    from .routes_client_outreach import make_router as make_client_outreach_router
+    app.include_router(make_find_clients_router(store, {**campaign_io, "ai": ai_transport}))   # website profile, competitors, find clients
+    app.include_router(make_client_outreach_router(store, email_sender, BASE_URL, ai_transport))   # draft queue, warm leads, costs
     from .routes_lead_webhook import make_router as make_lead_webhook_router
     app.include_router(make_lead_webhook_router(store))                  # lead webhook / Google Sheets push (owner only)
     if any(j.get("status") == "pending" for j in store.read("ct_outbox")) or store.read("ct_unmatched") or calltracker_sync.wanted(store):
