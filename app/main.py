@@ -18,7 +18,7 @@ from .contact_rules import CONSENT_CHANNELS, add_consent
 from .prompt_gen import build_prompt, build_prompt_body, with_guardrails
 from .ai import ai_write_prompt
 from .scoring import score_lead
-from .stages import ALL_STAGES, STAGES, can_move
+from .stages import ALL_STAGES, EXIT_STAGES, STAGES, can_move
 from .rep_workflow import stage_rule
 from .activation import next_nudge
 from .enrich import polite_fetch
@@ -371,6 +371,10 @@ def create_app(data_file: Path = DEFAULT_DATA_FILE, fetcher=polite_fetch, admin_
         by_stage = {s: 0 for s in ALL_STAGES}
         for lead in leads:
             by_stage[lead["stage"]] += 1
+        from . import pipeline_funnel
+        reached = {s: 0 for s in ALL_STAGES}                           # where leads really are (calls, replies and LinkedIn acceptances move them even if nobody changed the stored stage)
+        for stage in pipeline_funnel.effective_stages(store, leads).values():
+            reached[stage] = reached.get(stage, 0) + 1
         setup = integrations.describe(store.read("integrations"))
         return {
             "total_leads": len(leads),
@@ -379,7 +383,8 @@ def create_app(data_file: Path = DEFAULT_DATA_FILE, fetcher=polite_fetch, admin_
             "inbound_connectors": sum(1 for c in capture_connectors.all_connectors(store) if c.get("enabled", True)),
             "hot": sum(1 for lead in leads if lead["band"] == "hot"),
             "by_stage": by_stage,
-            "funnel": [{"stage": s, "count": by_stage[s]} for s in STAGES],
+            "funnel": [{"stage": s, "count": reached[s]} for s in STAGES],
+            "exits": [{"stage": s, "count": reached[s]} for s in EXIT_STAGES],
             "setup_done": sum(1 for i in setup if i["status"] == "configured"),
             "setup_total": len(setup),
             "reminders": [

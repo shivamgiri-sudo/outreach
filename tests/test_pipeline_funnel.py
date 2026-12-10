@@ -69,3 +69,31 @@ def test_funnel_only_counts_the_selected_workspace(tmp_path):
            headers={"X-Workspace": w["id"]})
     assert c.get("/api/analytics/pipeline", headers={"X-Workspace": w["id"]}).json()["overall"]["total"] == 1
     assert c.get("/api/analytics/pipeline", headers={"X-Workspace": "main"}).json()["overall"]["total"] == 4
+
+
+def test_best_call_result_counts_and_buckets_add_up_to_connected(tmp_path):
+    c = make(tmp_path)
+    lid = ids(c)
+    soon = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(timespec="seconds")
+    c.post(f"/api/leads/{lid['Acme']}/call-outcome", json={"outcome": "interested"})
+    c.post(f"/api/leads/{lid['Acme']}/call-outcome", json={"outcome": "no_answer"})      # a later miss must not erase the interest
+    c.post(f"/api/leads/{lid['Beta Ltd']}/call-outcome", json={"outcome": "consultant_lead"})
+    c.post(f"/api/leads/{lid['Gamma']}/call-outcome", json={"outcome": "no_answer"})
+    o = c.get("/api/analytics/pipeline").json()["overall"]
+    assert o["interested"] == 1                                   # Acme, despite the later no-answer
+    assert o["connected"] == 2                                    # Acme + the consultant lead
+    assert o["interested"] + o["not_interested"] + o["follow_up"] + o["awaiting"] == o["connected"]
+    assert o["follow_up_pending"] >= 0
+
+
+def test_dashboard_funnel_follows_what_really_happened(tmp_path):
+    c = make(tmp_path)
+    lid = ids(c)
+    c.post(f"/api/leads/{lid['Acme']}/call-outcome", json={"outcome": "interested"})
+    c.post(f"/api/leads/{lid['Beta Ltd']}/call-outcome", json={"outcome": "connected"})
+    c.post(f"/api/leads/{lid['Gamma']}/call-outcome", json={"outcome": "no_answer"})
+    d = c.get("/api/dashboard").json()
+    counts = {f["stage"]: f["count"] for f in d["funnel"]}
+    assert counts["interested"] >= 1 and counts["engaged"] >= 1 and counts["contacted"] >= 1
+    assert counts["new"] == 1                                     # only Delta was never touched
+    assert sum(counts.values()) + sum(e["count"] for e in d["exits"]) == d["total_leads"]

@@ -18,7 +18,8 @@ from .source_stats import real
 STEPS = ("total", "enriched", "attempted", "connected")
 OUTCOMES = ("interested", "not_interested", "follow_up", "awaiting")
 CHANNELS = ("email", "call", "linkedin", "whatsapp", "sms")
-CONNECT_OUTCOMES = {"connected", "interested", "not_interested", "meeting_booked", "call_back"}
+CONNECT_OUTCOMES = {"connected", "interested", "not_interested", "meeting_booked", "call_back", "consultant_lead"}
+POSITIVE_CALLS = {"interested", "meeting_booked"}
 BAD_NUMBER = {"wrong_number", "inactive_number"}
 NOT_INTERESTED_STAGES = {"disqualified", "unsubscribed"}
 FOLLOW_UP_TASKS = {"follow_up", "call", "meeting_follow_up", "workflow", "question", "review"}
@@ -62,11 +63,12 @@ def classify(lead: dict, calls: list, follow_up_open: bool) -> dict:
     connect_times = [t for t in connect_times if t]
     connected_at = min(connect_times) if connect_times else None
     last_call = calls[-1].get("outcome") if calls else ""
+    seen_calls = {a.get("outcome") for a in calls}          # the best result across every call counts: a later "no answer" must not erase an earlier "interested"
     stage = lead.get("stage") or "new"
     attempted = bool(channels) or attempted_at is not None
-    if stage in INTERESTED or last_call in ("interested", "meeting_booked"):
+    if stage in INTERESTED or seen_calls & POSITIVE_CALLS:
         outcome = "interested"
-    elif stage in NOT_INTERESTED_STAGES or last_call == "not_interested":
+    elif stage in NOT_INTERESTED_STAGES or "not_interested" in seen_calls:
         outcome = "not_interested"
     elif stage == "not_now" or last_call == "call_back" or (follow_up_open and attempted):
         outcome = "follow_up"
@@ -81,6 +83,23 @@ def classify(lead: dict, calls: list, follow_up_open: bool) -> dict:
             "contactable": bool(lead.get("email") or lead.get("phone") or lead.get("linkedin_url"))}
 
 
+def effective_stages(store, leads: list) -> dict:
+    """Stage each lead has really reached, worked out from facts: the stored stage only moves when a person changes it, so a lead
+    that was called or accepted on LinkedIn would stay "new". Never moves a lead backwards or out of an exit stage."""
+    from .stages import STAGES
+    calls, follow = _calls_by_lead(store), _open_follow_ups(store)
+    out = {}
+    for l in leads:
+        stored = l.get("stage") or "new"
+        if stored not in STAGES:
+            out[l["id"]] = stored
+            continue
+        f = classify(l, calls.get(l["id"], []), l["id"] in follow)
+        reached = "interested" if f["outcome"] == "interested" and f["connected"] else "engaged" if f["connected"] else "contacted" if f["attempted"] else "new"
+        out[l["id"]] = max(stored, reached, key=STAGES.index)
+    return out
+
+
 def _row(name: str, facts: list) -> dict:
     n = len(facts)
     row = {"name": name, "total": n, "contactable": sum(f["contactable"] for f in facts),
@@ -90,11 +109,13 @@ def _row(name: str, facts: list) -> dict:
            "no_connect": sum(f["attempted"] and not f["connected"] for f in facts)}
     for key in OUTCOMES:
         row[key] = sum(f["connected"] and f["outcome"] == key for f in facts)
-    row["follow_up"] += sum(not f["connected"] and f["outcome"] == "follow_up" for f in facts)
+    # the four outcome buckets split the connected leads exactly (interested + not interested + follow-up + awaiting = connected);
+    # people with a follow-up due who have not been reached yet are shown separately
+    row["follow_up_pending"] = sum(not f["connected"] and f["outcome"] == "follow_up" for f in facts)
     pct = lambda a, b: round(100 * a / b, 1) if b else 0.0
     row["rates"] = {"enriched": pct(row["enriched"], n), "attempted": pct(row["attempted"], n),
                     "connected": pct(row["connected"], row["attempted"]), "interested": pct(row["interested"], row["connected"]),
-                    "not_interested": pct(row["not_interested"], row["connected"]), "follow_up": pct(row["follow_up"], row["attempted"])}
+                    "not_interested": pct(row["not_interested"], row["connected"]), "follow_up": pct(row["follow_up"], row["connected"])}
     return row
 
 
