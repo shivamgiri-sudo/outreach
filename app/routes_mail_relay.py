@@ -8,13 +8,19 @@ addresses and addresses that cannot receive mail are refused, size limits, and a
 The relay never reads or changes leads; the sheet owns its own sequence and unsubscribe list.
 """
 import hmac
+import imaplib
 import os
+import re
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from typing import List
+
 from . import email_domain
+from .channels.imap_poll import _logout, _raw, open_mailbox
+from .channels.inbound_parse import email_from_mime
 from .channels.email_send import deliver
 from .hygiene import normalise_email
 from .privacy import is_blocked
@@ -37,7 +43,28 @@ class RelayMail(BaseModel):
     body: str = Field(min_length=1, max_length=8000)
 
 
-def make_router(store, smtp_factory=None, resolver=None) -> APIRouter:
+INBOX_PATH = "/api/relay/inbox"
+MAX_ADDRESSES, MAX_PER_ADDRESS, MAX_TEXT = 50, 20, 4000
+SAFE_ADDR = re.compile(r"^[A-Za-z0-9._%+\-]{1,64}@[A-Za-z0-9.\-]{1,190}\.[A-Za-z]{2,}$")
+QUOTE = re.compile(r"^(On .{5,200} wrote:|-{2,} ?Original Message ?-{2,}|From: .+@.+)", re.I)
+
+
+def reply_text(text: str) -> str:
+    """The new words of a reply: stops at the quoted earlier message."""
+    out = []
+    for line in str(text or "").replace("\r", "").split("\n"):
+        if QUOTE.match(line.strip()) or line.lstrip().startswith(">"):
+            break
+        out.append(line)
+    return "\n".join(out).strip()[:MAX_TEXT]
+
+
+class InboxQuery(BaseModel):
+    emails: List[str] = Field(min_length=1, max_length=MAX_ADDRESSES)
+    days: int = Field(default=30, ge=1, le=90)
+
+
+def make_router(store, smtp_factory=None, resolver=None, imap_factory=None) -> APIRouter:
     router = APIRouter()
 
     @router.post(PATH)
@@ -67,5 +94,45 @@ def make_router(store, smtp_factory=None, resolver=None) -> APIRouter:
         if not ok:
             raise HTTPException(502, str(result.get("error") or "The email provider did not take it.")[:300])
         return {"status": "sent", "provider_id": result.get("provider_id", "")}
+
+    @router.post(INBOX_PATH)
+    def relay_inbox(q: InboxQuery, request: Request):
+        """Read-only: the messages these addresses have sent to the connected mailbox (nothing is marked read or changed)."""
+        if not key_ok(request):
+            raise HTTPException(401, "Login required")
+        wanted = sorted({a.strip().lower() for a in q.emails if SAFE_ADDR.match(a.strip())})
+        if not wanted:
+            raise HTTPException(422, "No valid email addresses.")
+        cfg = config_for(store, "inbound_email", "imap")
+        if not cfg:
+            raise HTTPException(503, "No mailbox is connected.")
+        since = (datetime.now(timezone.utc) - timedelta(days=q.days)).strftime("%d-%b-%Y")
+        found, seen = [], set()
+        try:
+            client = open_mailbox({**cfg["values"], "mark_seen": "no"}, imap_factory)
+        except (PermissionError, OSError, ValueError, imaplib.IMAP4.error) as exc:
+            raise HTTPException(502, f"Mailbox: {exc}"[:200])
+        try:
+            for addr in wanted:
+                typ, data = client.uid("search", None, "FROM", f'"{addr}"', "SINCE", since)
+                uids = sorted((int(u) for u in (data[0].split() if typ == "OK" and data and data[0] else [])), reverse=True)[:MAX_PER_ADDRESS]
+                for uid in uids:
+                    typ, parts = client.uid("fetch", str(uid), "(BODY.PEEK[])")
+                    raw = _raw(parts) if typ == "OK" else b""
+                    if not raw:
+                        continue
+                    m = email_from_mime(raw, "imap", str(uid))
+                    sender = (m.get("from_email") or "").lower()
+                    key = m.get("message_id") or f"{addr}:{uid}"
+                    if sender != addr or key in seen:
+                        continue
+                    seen.add(key)
+                    found.append({"from": sender, "subject": str(m.get("subject") or "")[:300], "text": reply_text(m.get("text") or ""),
+                                  "at": m.get("received_at") or "", "id": key[:200]})
+        except (imaplib.IMAP4.error, OSError) as exc:
+            raise HTTPException(502, f"Mailbox error: {exc}"[:200])
+        finally:
+            _logout(client)
+        return {"messages": found}
 
     return router

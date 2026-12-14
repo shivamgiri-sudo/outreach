@@ -291,7 +291,7 @@ def create_app(data_file: Path = DEFAULT_DATA_FILE, fetcher=polite_fetch, admin_
                      or (path in PASSWORD_PUBLIC_PATHS and request.method == "POST")
                      or (path.startswith(REPORT_FILE_PREFIX) and request.method in ("GET", "HEAD"))
                      or (path.startswith(TRACK_PREFIX) and request.method in ("GET", "HEAD"))      # email open / click tracking
-                     or (path == routes_mail_relay.PATH and request.method == "POST" and routes_mail_relay.key_ok(request))   # sheet mail relay (shared key)
+                     or (path in (routes_mail_relay.PATH, routes_mail_relay.INBOX_PATH) and request.method == "POST" and routes_mail_relay.key_ok(request))   # sheet mail relay (shared key)
                      or (path == "/api/activation/event" and webhook_secret(store, routes_growth.WEBHOOK_SECRET)
                          and hmac.compare_digest(request.headers.get("x-webhook-secret", "").encode("utf-8", "replace"),
                                                  webhook_secret(store, routes_growth.WEBHOOK_SECRET).encode("utf-8")))
@@ -661,7 +661,7 @@ def create_app(data_file: Path = DEFAULT_DATA_FILE, fetcher=polite_fetch, admin_
     app.include_router(routes_console.make_router(store, password, base_url_of, transactional_sender))
     app.include_router(make_contacts_router(store, _present))
     app.include_router(make_tracking_router(store, base_url_of))
-    app.include_router(routes_mail_relay.make_router(store, smtp_factory, resolver))
+    app.include_router(routes_mail_relay.make_router(store, smtp_factory, resolver, imap_factory))
     app.include_router(make_linkedin_router(store))
     app.include_router(make_linkedin_accounts_router(store))
     app.include_router(make_lists_router(store, _present))

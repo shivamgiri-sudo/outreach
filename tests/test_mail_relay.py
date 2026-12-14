@@ -91,3 +91,49 @@ def test_no_connected_provider_is_a_clear_error(tmp_path, monkeypatch):
     monkeypatch.setenv("OUTREACH_RELAY_KEY", KEY)
     c = TestClient(create_app(data_file=tmp_path / "d.json"))
     assert post(c).status_code == 503
+
+
+# ---- inbox (read-only reply reader) -------------------------------------------------------------------------------
+from email.message import EmailMessage
+
+from tests.channel_fakes import FakeIMAP
+
+IMAP = {"imap_host": "imap.example.in", "imap_port": "993", "username": "support@bookmyinterview.ai", "password": "app-pass", "mark_seen": "no"}
+
+
+def raw(sender, body, subject="Re: Hiring at your company?", mid="<r1@x.in>"):
+    m = EmailMessage()
+    m["From"], m["To"], m["Subject"], m["Message-ID"], m["Date"] = sender, "support@bookmyinterview.ai", subject, mid, "Sat, 12 Dec 2026 10:00:00 +0530"
+    m.set_content(body)
+    return m.as_bytes()
+
+
+@pytest.fixture
+def inbox_rig(tmp_path, monkeypatch):
+    monkeypatch.setenv("OUTREACH_RELAY_KEY", KEY)
+    imap = FakeIMAP({1: raw("Asha <asha@acme-retail.in>", "Yes, share details.\n\nOn Fri, 11 Dec, BookMyInterview wrote:\n> old text"),
+                     2: raw("Other <other@x.in>", "not asked", mid="<r2@x.in>")})
+    c = TestClient(create_app(data_file=tmp_path / "d.json", imap_factory=lambda h, p: imap, resolver=lambda h: ["93.184.216.34"]))
+    config.save_provider(c.app.state.store, "inbound_email", "imap", IMAP, resolver=lambda h: ["93.184.216.34"])
+    return c, imap
+
+
+def inbox(c, emails, key=KEY):
+    return c.post("/api/relay/inbox", json={"emails": emails, "days": 30}, headers={"X-Relay-Key": key} if key else {})
+
+
+def test_inbox_returns_only_that_senders_new_words_and_changes_nothing(inbox_rig):
+    c, imap = inbox_rig
+    r = inbox(c, ["asha@acme-retail.in"])
+    assert r.status_code == 200
+    msgs = r.json()["messages"]
+    assert [m["from"] for m in msgs] == ["asha@acme-retail.in"]
+    assert msgs[0]["text"] == "Yes, share details." and imap.stored == [] and imap.selected[1] is True
+
+
+def test_inbox_needs_the_key_and_rejects_odd_addresses(inbox_rig):
+    c, imap = inbox_rig
+    assert inbox(c, ["asha@acme-retail.in"], key=None).status_code == 401
+    assert inbox(c, ["asha@acme-retail.in"], key="x" * 32).status_code == 401
+    assert inbox(c, ['a" OR ALL "b@x.in']).status_code == 422
+    assert imap.searches == []
