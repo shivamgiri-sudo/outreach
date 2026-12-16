@@ -108,6 +108,17 @@ def milestones(lead: dict) -> dict:
            "interested": first(lambda e: _stage_target(e) in INTERESTED),
            "meeting": first(lambda e: _stage_target(e) in MEETING or (e.get("kind") == "meeting" and "booked" in str(e.get("text", "")).lower())),
            "customer": first(lambda e: _stage_target(e) in CUSTOMER)}
+    booked = [t for t in (_t(m.get("created_at") or m.get("booked_at") or m.get("at")) for m in lead.get("meetings") or []
+                          if isinstance(m, dict) and m.get("status") != "cancelled") if t]
+    if booked and out["meeting"] is None:             # a calendar booking on the lead counts as a meeting booked
+        out["meeting"] = min(booked)
+    if _t(lead.get("meeting_booked_at")):            # dates somebody recorded (caller, calendar booking) beat dates worked out
+        out["meeting"] = _t(lead["meeting_booked_at"])
+        out["interested"] = out["interested"] or out["meeting"]
+    if _t(lead.get("customer_at")):
+        out["customer"] = _t(lead["customer_at"])
+        out["meeting"] = out["meeting"] or out["customer"]
+        out["interested"] = out["interested"] or out["meeting"]
     last = events[-1][0] if events else _t(lead.get("created_at"))
     stage = lead.get("stage")
     # A stage set without a stage event (a reply read as interested, a flow, an import) still counts, at the best time known.

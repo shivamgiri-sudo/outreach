@@ -345,6 +345,9 @@ def outcome_effects(store, lead_id: str, outcome: str, notes: str, who: str, cal
         raise LookupError("Lead not found")
     dialled = dialled if dialled and dialled in [lead.get("phone"), *(lead.get("phones") or [])] else (lead.get("phone") or "")
     result = {"task": None, "stage": lead["stage"], "consent_recorded": False, "phone_flagged": False}
+    if outcome == "meeting_booked":
+        from . import project_report
+        project_report.set_dates(store, lead_id, meeting_booked_at=now.isoformat(), by=who, only_if_empty=True)
     if outcome in ("interested", "meeting_booked"):
         from . import alerts
         alerts.safe(store, "call_interested", lead_id, f"{who} logged a call: {outcome.replace('_', ' ')}." + (f" Notes: {notes[:300]}" if notes else ""), managers=True)

@@ -71,6 +71,7 @@ from .routes_password import PUBLIC_PATHS as PASSWORD_PUBLIC_PATHS, make_router 
 from .routes_reports import PUBLIC_PREFIX as REPORT_FILE_PREFIX, make_router as make_reports_router
 from .routes_tracking import PUBLIC_PREFIX as TRACK_PREFIX, make_router as make_tracking_router
 from . import routes_mail_relay
+from . import project_report, routes_project_report
 from . import extension_api
 from .routes_extension import make_router as make_extension_router
 from .routes_compliance import make_router as make_compliance_router
@@ -292,6 +293,7 @@ def create_app(data_file: Path = DEFAULT_DATA_FILE, fetcher=polite_fetch, admin_
                      or (path.startswith(REPORT_FILE_PREFIX) and request.method in ("GET", "HEAD"))
                      or (path.startswith(TRACK_PREFIX) and request.method in ("GET", "HEAD"))      # email open / click tracking
                      or (path in (routes_mail_relay.PATH, routes_mail_relay.INBOX_PATH) and request.method == "POST" and routes_mail_relay.key_ok(request))   # sheet mail relay (shared key)
+                     or (path == routes_project_report.PATH and request.method == "GET" and project_report.key_ok(request))   # dashboard read key
                      or (path == "/api/activation/event" and webhook_secret(store, routes_growth.WEBHOOK_SECRET)
                          and hmac.compare_digest(request.headers.get("x-webhook-secret", "").encode("utf-8", "replace"),
                                                  webhook_secret(store, routes_growth.WEBHOOK_SECRET).encode("utf-8")))
@@ -512,6 +514,8 @@ def create_app(data_file: Path = DEFAULT_DATA_FILE, fetcher=polite_fetch, admin_
             hint = {"reason": " Going back a stage needs a reason.", "owner": " Skipping steps needs an owner, with a reason."}.get(refused["rule"], "")
             raise HTTPException(400, f"Cannot move from {refused['from']} to {body.stage}.{hint}")
         audit.record_stage(store, request, lead_id, body.stage)
+        if body.stage in ("customer", "advocate"):
+            project_report.set_dates(store, lead_id, customer_at=datetime.now(timezone.utc).isoformat(), by=who, only_if_empty=True)
         if body.stage == "interested":
             on_became_interested(store, lead_id, "Moved to Interested")
         if body.stage == "unsubscribed":
@@ -661,6 +665,7 @@ def create_app(data_file: Path = DEFAULT_DATA_FILE, fetcher=polite_fetch, admin_
     app.include_router(routes_console.make_router(store, password, base_url_of, transactional_sender))
     app.include_router(make_contacts_router(store, _present))
     app.include_router(make_tracking_router(store, base_url_of))
+    app.include_router(routes_project_report.make_router(store))
     app.include_router(routes_mail_relay.make_router(store, smtp_factory, resolver, imap_factory))
     app.include_router(make_linkedin_router(store))
     app.include_router(make_linkedin_accounts_router(store))
