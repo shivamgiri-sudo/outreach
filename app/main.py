@@ -737,7 +737,7 @@ def create_app(data_file: Path = DEFAULT_DATA_FILE, fetcher=polite_fetch, admin_
         start_background(store, email_sender, capture_runner=lambda: run_sheet_syncs(store, capture_sheet_fetcher),
                          pull_runner=lambda: run_meta_pulls(store, capture_graph_transport),
                          campaign_runner=lambda now: run_due_campaigns(
-            store, now, campaign_io, campaign_notify, ignore_hours=os.environ.get("OUTREACH_IGNORE_BUSINESS_HOURS") == "1"),
+            store, now, campaign_io, transactional_sender, ignore_hours=os.environ.get("OUTREACH_IGNORE_BUSINESS_HOURS") == "1"),
                          gate_runner=lambda: email_gate.check_pending(store, campaign_io, background=True))
         start_imap_poller(store, imap_factory)
         from . import recrawl

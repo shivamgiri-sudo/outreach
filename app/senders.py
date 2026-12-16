@@ -123,6 +123,23 @@ def send_test(store, transport, to: str) -> dict:
     return {"ok": True, "message": f"Test email sent to {address}. Check the inbox and spam folder."}
 
 
+def system_mail_config():
+    """Optional separate sender for system mail (OUTREACH_SYSTEM_SMTP_HOST/PORT/SECURITY/USER/PASS/FROM/FROM_NAME).
+
+    Cold outreach keeps its own mailbox and reputation; resets, login links, reminders and reports go from here.
+    Unset (or incomplete) = the old behaviour."""
+    import os
+    env = os.environ.get
+    host, user, pw, frm = (env("OUTREACH_SYSTEM_SMTP_HOST", ""), env("OUTREACH_SYSTEM_SMTP_USER", ""),
+                           env("OUTREACH_SYSTEM_SMTP_PASS", ""), env("OUTREACH_SYSTEM_SMTP_FROM", ""))
+    if not (host and user and pw and frm):
+        return None
+    return {"provider": "smtp", "values": {
+        "smtp_host": host, "smtp_port": env("OUTREACH_SYSTEM_SMTP_PORT", "587"),
+        "smtp_security": env("OUTREACH_SYSTEM_SMTP_SECURITY", "starttls"), "smtp_username": user, "smtp_password": pw,
+        "from_email": frm, "from_name": env("OUTREACH_SYSTEM_SMTP_FROM_NAME", "MCN Outreach")}}
+
+
 def make_transactional_sender(store, transport=post_json, channel_transport=None, smtp_factory=None):
     """One-to-one emails that aren't cold outreach: meeting invites and reminders to a lead, reminders to your team.
 
@@ -132,6 +149,15 @@ def make_transactional_sender(store, transport=post_json, channel_transport=None
     """
     def send(message: dict) -> dict:
         from .channels.email_send import invite_attachments, send_transactional
+        system = system_mail_config()
+        if system:                                          # separate system sender: resets, login links, reminders, reports
+            from .channels.email_send import deliver
+            to = normalise_email(message.get("to"))
+            if not to:
+                return {"status": "dry_run"}
+            return deliver(system, to, message["subject"][:300], message["body"], {}, channel_transport, smtp_factory,
+                           attachments=invite_attachments(message),
+                           **({"html": message["html"]} if message.get("html") else {}))
         if _hub_email_provider(store):
             from .channels.http import request
             return send_transactional(store, message, channel_transport or request, smtp_factory)
