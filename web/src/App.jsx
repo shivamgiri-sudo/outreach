@@ -346,6 +346,7 @@ function Shell() {
       {accts.map((a) => <option key={a.id} value={a.id}>{a.name}{a.status !== "active" ? ` (${a.status})` : ""}</option>)}
     </select>
   );
+  const currentSpace = spaces.find((w) => w.id === space);
   const spacePicker = (cls) => spaces.length > 1 && (
     <select className={cls} aria-label="Workspace" value={space} onChange={(e) => pickSpace(e.target.value)}>
       {(!me.workspaces || me.workspaces.length !== 1) && <option value="">All workspaces</option>}
@@ -382,10 +383,14 @@ function Shell() {
           </label>
         )}
         {!phone && (spaces.length > 1 || me.client) && (
-          <label className="ws-pick">
-            <span className="nav-title">{me.client ? <span data-testid="account-name">{me.account_name}</span> : "Workspace"}</span>
-            {spacePicker("")}
-          </label>
+          <div className="ws-card" data-testid="workspace-card">
+            <span className="ws-chip" aria-hidden="true">{(currentSpace ? currentSpace.name : "All").replace(/[^A-Za-z0-9 ]/g, "").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "W"}</span>
+            <label className="ws-card-body">
+              <span className="ws-card-label">{me.client ? <span data-testid="account-name">{me.account_name}</span> : "Workspace"}</span>
+              {spacePicker("ws-card-select")}
+            </label>
+            <span className="ws-chevron" aria-hidden="true">⇅</span>
+          </div>
         )}
         {GROUPS.map(([group, all]) => [group, all.filter((id) => pageAllowed(me, id))]).filter(([, ids]) => ids.length).map(([group, ids]) => (
           <div className="nav-group" key={group} role="group" aria-label={group}>
@@ -421,6 +426,12 @@ function Shell() {
       )}
       <main>
         <PlatformBanners status={platformStatus} />
+        {me.role === "owner" && !me.client && currentSpace && spaces.length > 1 && (
+          <p className="ws-acting" role="status" data-testid="workspace-banner">
+            <span>You are working in <strong>{currentSpace.name}</strong>. Lists, reports and new leads here belong to this workspace only.</span>
+            <button type="button" onClick={() => pickSpace("")}>Back to all workspaces</button>
+          </p>
+        )}
         {me.role === "viewer" && <p className="tip" role="note" data-testid="viewer-note">You have a view-only login: you can look at everything, but changes are refused. Ask an owner if you need to change something.</p>}
         {!pageAllowed(me, page)
           ? <><PageHeader title={BY_ID[page][1]} /><p className="empty" role="status">{isLimited(me) ? "This page is not available for logins limited to a workspace." : "Only an owner can open this page."}</p></>

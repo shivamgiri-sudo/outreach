@@ -9,6 +9,17 @@
 .brand-sub { font-size: var(--fs-xs); color: var(--muted); font-weight: 500; white-space: nowrap; }
 .ws-pick { display: block; margin: 0 var(--s1) var(--s3); }
 .ws-pick select { min-height: var(--h-ctl-sm); font-size: var(--fs-sm); }
+.ws-card { position: relative; display: flex; align-items: center; gap: 10px; margin: 0 var(--s1) var(--s3); padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r-md, 12px); background: var(--raised); }
+.ws-chip { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: linear-gradient(135deg, #7c3aed, var(--brand)); color: #fff; font-size: var(--fs-xs); font-weight: 800; letter-spacing: .02em; }
+.ws-card-body { flex: 1; min-width: 0; display: block; }
+.ws-card-label { display: block; font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.ws-card-select { width: 100%; appearance: none; -webkit-appearance: none; border: 0; background: transparent; padding: 0 20px 0 0; min-height: 22px; font-size: var(--fs-sm); font-weight: 600; color: var(--ink); text-overflow: ellipsis; cursor: pointer; }
+.ws-card-select:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 4px; }
+.ws-chevron { position: absolute; right: 10px; bottom: 9px; color: var(--muted); font-size: 12px; pointer-events: none; }
+.ws-acting { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 var(--s4); padding: 8px 12px; border: 1px solid #ddd6fe; border-radius: var(--r-md, 12px); background: linear-gradient(90deg, #f5f3ff, var(--card, #fff)); color: #3b0764; font-size: var(--fs-sm); }
+.ws-acting span { flex: 1; min-width: 200px; }
+.ws-acting button { border: 1px solid #ddd6fe; background: #fff; color: #4c1d95; border-radius: 8px; padding: 4px 10px; font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
+.ws-acting button:hover { background: #ede9fe; }
 .nav-group { margin-bottom: var(--s4); }
 .nav-title { display: block; margin: 0 var(--s3) var(--s1); font-size: var(--fs-xs); font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .side button { position: relative; display: flex; width: 100%; gap: 10px; align-items: center; text-align: left; background: none; border: 0; padding: 0 var(--s3); min-height: 38px; border-radius: var(--r-sm); cursor: pointer; color: var(--muted); font-weight: 500; font-size: var(--fs-md); transition: background-color .18s, color .18s; }
