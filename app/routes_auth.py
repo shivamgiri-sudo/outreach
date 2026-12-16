@@ -90,7 +90,7 @@ CALLER_WRITES = {
     ("POST", "/api/leads/{lead_id}/company-register"), ("POST", "/api/leads/{lead_id}/company-register/confirm"),   # local register lookup (app/company_register_leads.py)
     ("POST", "/api/leads/{lead_id}/company-register/reject"),
     ("POST", "/api/leads/{lead_id}/company-health"), ("POST", "/api/leads/{lead_id}/demo-link"), ("POST", "/api/leads/{lead_id}/pilot"),
-    ("POST", "/api/leads/{lead_id}/referral"), ("PUT", "/api/leads/{lead_id}/linkedin-account"),
+    ("POST", "/api/leads/{lead_id}/referral"), ("PUT", "/api/leads/{lead_id}/linkedin-account"), ("POST", "/api/leads/{lead_id}/milestones"),
     ("POST", "/api/leads/{lead_id}/linkedin/start"), ("POST", "/api/leads/{lead_id}/linkedin/stop"), ("POST", "/api/leads/{lead_id}/linkedin/sent"),
     ("POST", "/api/leads/{lead_id}/linkedin/accepted"), ("POST", "/api/leads/{lead_id}/linkedin/replied"),
     ("POST", "/api/leads/{lead_id}/linkedin/branch"), ("POST", "/api/linkedin/assign"), ("POST", "/api/linkedin/results"),
@@ -121,6 +121,7 @@ CALLER_WRITES = {
 # Templates (snippets, LinkedIn connection notes) are edited only by owners (any workspace) and workspace admins (their
 # own workspace; the template routes / workspace guard check which). Never by callers.
 ADMIN_WRITES = {
+    ("POST", "/api/project-spend"), ("DELETE", "/api/project-spend/{spend_id}"),         # spend per workspace (the route checks the workspace)
     # workspace management of their own workspaces (app/routes_workspaces.py checks the workspace is theirs)
     ("GET", "/api/deliverability"), ("GET", "/api/deliverability/dns"),
     ("POST", "/api/email-gate/check-now"), ("POST", "/api/leads/{lead_id}/email-approve"),     # mailbox checks before the first email (app/routes_email_gate.py)

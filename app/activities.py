@@ -83,9 +83,11 @@ def ensure_task_ids(store) -> None:
 
 def add_task(store, lead_id: Optional[str], kind: str, text: str = "", due_at: Optional[datetime] = None,
              owner: Optional[str] = None, priority: str = "normal", title: Optional[str] = None, source: str = "app",
-             dedupe_open: bool = False) -> dict:
-    """Create a task. With dedupe_open, an open task of the same kind for the same lead is reused instead."""
-    if lead_id and (owner is None or owner == caller_name(store)):
+             dedupe_open: bool = False, keep_owner: bool = False, phone: str = "") -> dict:
+    """Create a task. With dedupe_open, an open task of the same kind for the same lead is reused instead.
+    keep_owner: the named person keeps it even when the lead belongs to someone else (a call-back promised by whoever took the call);
+    phone: the number to ring, when it is not the lead's main one."""
+    if lead_id and not keep_owner and (owner is None or owner == caller_name(store)):
         lead_owner = next((l.get("owner") for l in store.read("leads") if l["id"] == lead_id), None)
         if lead_owner:
             owner = lead_owner                     # the lead has a person responsible: their task, not the team's
@@ -96,7 +98,7 @@ def add_task(store, lead_id: Optional[str], kind: str, text: str = "", due_at: O
             return existing
     task = _normalise_task({"lead_id": lead_id, "kind": kind, "text": text[:4000], "title": title or TASK_TITLES.get(kind, "Follow up"),
                             "due_at": iso(due_at) if due_at else None, "owner": owner, "priority": priority if priority in PRIORITIES else "normal",
-                            "source": source, "at": iso(now_utc())})
+                            "source": source, "at": iso(now_utc()), **({"phone": phone} if phone else {})})
     store.update("tasks", lambda rows: [*rows, task])
     if kind == "call" and lead_id:
         try:                                       # a connected workspace sends the lead to DialHalo's dial queue

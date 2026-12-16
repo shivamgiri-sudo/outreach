@@ -62,3 +62,18 @@ def test_spend_validation():
                 {"kind": "meta_ads", "amount": 1, "date": "nope"}):
         with pytest.raises(project_report.ReportError):
             project_report.add_spend(type("S", (), {"update": lambda *a: None})(), bad, "t", None)
+
+
+def test_workspace_admin_reads_own_workspace_only(tmp_path):
+    c = TestClient(create_app(data_file=tmp_path / "d.json", admin_password="pw-for-tests-123"))
+    tok = c.post("/api/login", json={"password": "pw-for-tests-123"}).json()["token"]
+    owner = {"Authorization": f"Bearer {tok}"}
+    ws = c.post("/api/workspaces", json={"name": "Nim"}, headers=owner).json()["id"]
+    c.post("/api/users", json={"email": "raj@mcn.in", "name": "Raj", "role": "admin", "password": "long-password-1", "workspaces": [ws]}, headers=owner)
+    rtok = c.post("/api/login", json={"email": "raj@mcn.in", "password": "long-password-1"}).json()["token"]
+    raj = {"Authorization": f"Bearer {rtok}"}
+    assert c.get("/api/report/funnel-daily", params={"workspace": ws}, headers=raj).status_code == 200
+    assert c.get("/api/report/funnel-daily", params={"workspace": "main"}, headers=raj).status_code == 403
+    ok = c.post("/api/project-spend", json={"workspace": ws, "kind": "voicebot", "amount": 50}, headers=raj)
+    assert ok.status_code == 200, ok.text
+    assert c.post("/api/project-spend", json={"workspace": "main", "kind": "voicebot", "amount": 50}, headers=raj).status_code == 400

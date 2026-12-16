@@ -304,7 +304,7 @@ def call_queue(store, present, now: datetime, names: Optional[set] = None) -> li
     out = []
     for rank, _score, _due, lead, task, why in rows:
         p = present(lead)
-        out.append({**lead_card(lead, p), **call_history_of(lead, calls_by_lead.get(lead["id"], [])), "reason": why, "rank": rank, "task_id": task.get("id") if task else None,
+        out.append({**lead_card(lead, p), **({"phone": task["phone"]} if task and task.get("phone") else {}), **call_history_of(lead, calls_by_lead.get(lead["id"], [])), "reason": why, "rank": rank, "task_id": task.get("id") if task else None,
                     "due_at": task.get("due_at") if task else None, "task_owner": task.get("owner") if task else None,
                     "next": next_action(lead, task=task)})
     return out
@@ -354,10 +354,10 @@ def outcome_effects(store, lead_id: str, outcome: str, notes: str, who: str, cal
     stamp = iso(now)
     if outcome == "call_back":
         result["task"] = add_task(store, lead_id, "call", notes or "They asked to be called back.", due_at=callback_at, owner=who,
-                                  priority="high", title="Call back", source="callback")
+                                  priority="high", title="Call back", source="callback", keep_owner=who != caller_name(store), phone=dialled)
     elif outcome == "call_disconnected" and callback_at is not None:          # the line dropped: an optional quick retry task
         result["task"] = add_task(store, lead_id, "call", notes or "The call dropped; try again.", due_at=callback_at, owner=who,
-                                  priority="high", title="Call back (call dropped)", source="callback")
+                                  priority="high", title="Call back (call dropped)", source="callback", keep_owner=who != caller_name(store), phone=dialled)
     elif outcome in ("wrong_number", "inactive_number") and dialled and dialled != lead.get("phone"):
         what = "wrong number" if outcome == "wrong_number" else "inactive (not in service / switched off)"
         store.update_lead(lead_id, lambda l: {**l, "bad_numbers": {**(l.get("bad_numbers") or {}), dialled: {"status": outcome, "at": stamp, "by": who}},

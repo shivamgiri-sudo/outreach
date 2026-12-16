@@ -55,6 +55,7 @@ function Item({ title, sub, item, onOpen, go, overdue }) {
     <li className={`md-item${overdue ? " overdue" : ""}`} data-testid="myday-item">
       <div className="md-text">
         <b>{title}</b>{sub && <span className="sub"> — {sub}</span>}
+        {item.phone && <span className="sub md-phone" data-testid="myday-phone"> · {item.phone}</span>}
         {next.why && <div className="sub">{ACTION_ICON[next.action] || ""} {next.why}</div>}
       </div>
       <div className="md-actions">
@@ -91,7 +92,7 @@ export default function MyDay({ go }) {
   if (error) return <ErrorState message="Your day could not load." detail={error} onRetry={load} />;
   if (!day) return <div aria-busy="true"><PageHeader title="My day" description="Loading your day…" /><div className="md-grid"><Skeleton height={120} /><Skeleton height={120} /></div></div>;
   const c = day.counts;
-  const ids = [...new Set([...day.callbacks, ...day.calls_due, ...day.replies, ...day.hot_leads, ...day.tasks].map((x) => x.lead_id).filter(Boolean))];
+  const ids = [...new Set([...day.callbacks, ...day.calls_due, ...day.replies, ...day.hot_leads, ...day.tasks, ...(day.upcoming_calls || []), ...(day.upcoming_tasks || [])].map((x) => x.lead_id).filter(Boolean))];
   const callable = c.callbacks + c.calls_due + c.hot_leads;
   return (
     <>
@@ -115,6 +116,9 @@ export default function MyDay({ go }) {
           {day.callbacks.map((t) => <Item key={t.id} item={t} title={t.company || t.title} sub={`${t.overdue || new Date(t.due_at) < new Date() ? "was due" : "due"} ${istLabel(t.due_at)}${t.text ? ` · ${t.text.slice(0, 80)}` : ""}`}
             overdue={new Date(t.due_at) < new Date()} onOpen={openLead} go={go} />)}
         </Section>
+        <Section title="Upcoming call-backs and calls" count={c.upcoming_calls || 0} empty="No call-backs booked for later days." testId="myday-upcoming-calls">
+          {(day.upcoming_calls || []).map((t) => <Item key={t.id} item={t} title={t.company || t.title} sub={`${t.source === "callback" ? "call back" : "call"} ${istLabel(t.due_at)}${t.text ? ` · ${t.text.slice(0, 80)}` : ""}`} onOpen={openLead} go={go} />)}
+        </Section>
         <Section title="Replies to handle" count={c.replies} empty="No replies waiting for you." testId="myday-replies">
           {day.replies.map((r) => <Item key={r.key} item={r} title={r.company || r.contact} sub={`${r.label.replace(/_/g, " ")} · ${r.text.slice(0, 90)}`} onOpen={openLead} go={go} />)}
         </Section>
@@ -133,6 +137,9 @@ export default function MyDay({ go }) {
               </div>
             </li>
           ))}
+        </Section>
+        <Section title="Upcoming follow-ups" count={c.upcoming_tasks || 0} empty="No follow-ups booked for later days." testId="myday-upcoming-tasks">
+          {(day.upcoming_tasks || []).map((t) => <Item key={t.id} item={t} title={t.company || t.title} sub={`${t.title} · ${istLabel(t.due_at)}${t.text ? ` · ${t.text.slice(0, 80)}` : ""}`} onOpen={openLead} go={go} />)}
         </Section>
         <Section title="Hot leads to call" count={c.hot_leads} empty="No hot leads with a phone waiting." testId="myday-hot">
           {day.hot_leads.map((l) => <Item key={l.lead_id} item={l} title={l.company || l.contact_name} sub={`score ${l.score}${l.last_touch ? ` · last touch ${istLabel(l.last_touch)}` : ""}`} onOpen={openLead} go={go} />)}

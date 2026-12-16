@@ -74,7 +74,7 @@ def make_router(store, present) -> APIRouter:
             lead = leads.get(t.get("lead_id")) or {}
             closed = lead.get("stage") in ("unsubscribed",) and t.get("kind") not in ("review", "erasure_request")
             return {**t, "company": lead.get("company") or lead.get("domain") or "", "contact_name": lead.get("contact_name") or "",
-                    "phone": lead.get("phone") or "", "email": lead.get("email") or "", "lead_stage": lead.get("stage"),
+                    "phone": t.get("phone") or lead.get("phone") or "", "email": lead.get("email") or "", "lead_stage": lead.get("stage"),
                     "next": rw.next_action(lead, task=t) if lead else {"action": "open", "label": "Open", "why": ""}, "_closed": closed}
         mine = [with_lead(t) for t in open_tasks if t.get("owner") in me["names"]]
         mine = [t for t in mine if not t.pop("_closed")]
@@ -83,6 +83,8 @@ def make_router(store, present) -> APIRouter:
         callbacks = [t for t in due if t.get("kind") == "call" and t.get("source") == "callback"]
         calls_due = [t for t in due if t.get("kind") == "call" and t.get("source") != "callback"]
         other_tasks = [t for t in due if t.get("kind") != "call"]
+        later = [t for t in buckets["upcoming"] if t.get("kind") == "call"]            # call-backs and call tasks booked for a later day
+        later_other = [t for t in buckets["upcoming"] if t.get("kind") != "call"]
 
         inbox = build_inbox(list(leads.values()), now=now, only_action=True, limit=200,
                             state=store.read("settings").get("reply_state") or {})
@@ -126,12 +128,13 @@ def make_router(store, present) -> APIRouter:
         return {
             "me": {"name": me["name"], "email": me["email"], "role": me["role"]},
             "date": today,
+            "upcoming_calls": later[:MAX_LIST], "upcoming_tasks": later_other[:MAX_LIST],
             "callbacks": callbacks[:MAX_LIST], "calls_due": calls_due[:MAX_LIST], "tasks": other_tasks[:MAX_LIST],
             "replies": replies[:MAX_LIST], "hot_leads": hot[:MAX_LIST // 2], "meetings": meetings[:MAX_LIST],
             "targets": targets["targets"], "team_defaults": targets["team_defaults"], "personal_targets": targets["personal"],
             "today": done_today, "week": {**done_week, "tasks_done": week_tasks_done},
             "counts": {"callbacks": len(callbacks), "calls_due": len(calls_due), "tasks": len(other_tasks), "overdue": len(buckets["overdue"]),
-                       "replies": len(replies), "hot_leads": len(hot), "meetings": len(meetings), "upcoming": len(buckets["upcoming"])},
+                       "replies": len(replies), "hot_leads": len(hot), "meetings": len(meetings), "upcoming": len(buckets["upcoming"]), "upcoming_calls": len(later), "upcoming_tasks": len(later_other)},
         }
 
     @router.put("/api/my-day/targets")
