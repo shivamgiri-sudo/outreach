@@ -86,45 +86,114 @@ def _from_search(store, phrases: list, own: str, transports: dict) -> dict:
     return {"rows": [], "source": "", "queries": [], "errors": []}
 
 
+NEED_TERMS = {
+    "telecalling": ("telecalling", "call centre", "call center", "bpo", "contact centre", "contact center", "telesales", "outbound calling"),
+    "collections": ("collection agency", "debt recovery", "loan recovery", "recovery services"),
+    "customer_support": ("customer support", "customer care", "call centre", "bpo", "helpdesk", "customer service"),
+    "lead_generation": ("lead generation", "appointment setting", "telemarketing"),
+    "hiring": ("recruitment", "staffing", "hiring platform", "talent acquisition", "manpower"),
+    "back_office": ("back office", "data entry", "bpo", "kpo"),
+    "digital_marketing": ("digital marketing", "performance marketing", "seo agency", "social media marketing"),
+}
+MIN_OWN = 4                      # fewer than this from our own data: ask the connected search API to fill the list
+MAX_OWN_PER_TERM = 15
+
+
+def own_terms(profile: dict) -> list:
+    """Words that mark a company as selling what this business sells: the needs it serves and its own offerings."""
+    terms = []
+    for need in profile.get("needs") or []:
+        terms += NEED_TERMS.get(need.get("key"), ())
+    for off in (profile.get("offerings") or [])[:5]:
+        words = re.sub(r"[^\w\s&-]", " ", off.get("value", "")).lower().split()
+        if 2 <= len(words) <= 4:
+            terms.append(" ".join(words))
+    return list(dict.fromkeys(t for t in terms if len(t) >= 3))[:12]
+
+
+JOB_SITE = ("job", "career", "fresher", "naukri", "indeed", "shine.com", "monster", "foundit", "glassdoor", "ambitionbox", "workindia",
+            "apna.co", "quikr", "olx", "linkedin", "recruit", "vacanc", "walkin", "capage")
+
+
+def _clean_domain(value: str) -> str:
+    return _host(value if "//" in str(value) else f"https://{value}") if value else ""
+
+
 def _from_own_data(store, profile: dict, leads: list, own: str, prospects_allowed: bool) -> list:
-    words = [w for n in profile.get("needs") or [] for w in V.NEEDS.get(n.get("key"), ("", ()))[1] if len(w) >= 6][:8]
-    if not words:
+    """Companies we already hold (prospect database, harvested businesses, your leads) that describe themselves with the
+    words of this business, best match first. Each company is scored by how many of the terms it matches, with a bonus
+    for a match in its name and for being in the same city. Nothing leaves the server; no search service is used."""
+    terms = own_terms(profile)
+    if not terms:
         return []
-    rows, seen = [], {own}
+    city = ((profile.get("locations") or [{}])[0].get("value") or "").lower()
+    terms_set = set(terms)
+    found = {}
+
+    def add(name, domain, url, text, city_text, source, term):
+        domain = _clean_domain(domain or url)
+        generic = re.sub(r"\s+", " ", str(name or "").lower()).strip() in terms_set or len(str(name or "").strip()) < 3
+        if not domain or domain == own or generic or any(n in domain for n in (*NOT_COMPANIES, *JOB_SITE)):
+            return                                   # a company needs its own site; job boards and bare keywords are not competitors
+        key = domain
+        row = found.setdefault(key, {"name": (name or domain)[:80], "domain": domain, "url": url or (f"https://{domain}" if domain else ""),
+                                     "snippet": str(text or "")[:200], "source": source, "terms": set(), "score": 0.0})
+        if term not in row["terms"]:
+            row["terms"].add(term)
+            row["score"] += 1
+            if term in str(name).lower():
+                row["score"] += 1                                    # the term is in the company's own name
+            if city and city in str(city_text or "").lower():
+                row["score"] += 0.5
+        if source not in row["source"]:
+            row["source"] += f", {source}"
+
     if prospects_allowed:
         try:
             from . import prospect_search
-            res = prospect_search.search_companies(store, {"keywords": words}, "relevance", 1, 20)
-            for c in res.get("results") or []:
-                if c.get("domain") and c["domain"] not in seen:
-                    seen.add(c["domain"])
-                    rows.append({"name": c.get("name") or c["domain"], "domain": c["domain"], "url": f"https://{c['domain']}",
-                                 "snippet": c.get("industry") or "", "source": "your prospect database", "query": ", ".join(words[:3])})
+            for term in terms[:8]:
+                for c in prospect_search.search_companies(store, {"q": term}, "relevance", 1, MAX_OWN_PER_TERM).get("results") or []:
+                    add(c.get("name"), c.get("domain"), "", c.get("industry") or "", f"{c.get('hq_city') or ''} {c.get('hq_state') or ''}",
+                        "your prospect database", term)
         except Exception:  # noqa: BLE001 - empty or unavailable prospect database
             pass
+    try:
+        for r in store.read("harvest_results"):                      # businesses a harvest found on maps / OpenStreetMap
+            text = f"{r.get('name') or ''} {r.get('category') or ''}".lower()
+            for term in terms:
+                if term in text:
+                    add(r.get("name"), r.get("domain"), r.get("website"), r.get("category"), r.get("address"), "harvested businesses", term)
+    except Exception:  # noqa: BLE001
+        pass
     for l in leads:
-        text = f" {l.get('sector') or ''} {l.get('category') or ''} {l.get('company') or ''} ".lower()
-        dom = l.get("domain") or ""
-        if dom and dom not in seen and any(w in text for w in words):
-            seen.add(dom)
-            rows.append({"name": l.get("company") or dom, "domain": dom, "url": l.get("website") or f"https://{dom}",
-                         "snippet": l.get("sector") or "", "source": "your leads", "query": ", ".join(words[:3])})
-    return rows[:MAX_COMPETITORS]
+        text = f"{l.get('company') or ''} {l.get('sector') or ''} {l.get('category') or ''} {l.get('industry') or ''}".lower()
+        for term in terms:
+            if term in text:
+                add(l.get("company"), l.get("domain"), l.get("website"), l.get("sector") or l.get("category"), l.get("city"), "your leads", term)
+    ranked = sorted(found.values(), key=lambda r: (-r["score"], r["name"].lower()))
+    return [{"name": r["name"], "domain": r["domain"], "url": r["url"], "snippet": r["snippet"], "source": r["source"].lstrip(", "),
+             "query": ", ".join(sorted(r["terms"])[:3])} for r in ranked[:MAX_COMPETITORS]]
 
 
 def find(store, profile: dict, leads: list, prospects_allowed: bool, transports: dict = None, allow_search: bool = True) -> dict:
+    """Own data first; when that gives fewer than MIN_OWN companies the connected search API (Brave) fills the list up."""
     phrases = buyer_phrases(profile)
     own = _host(profile.get("website") or "")
-    found = _from_search(store, phrases, own, transports) if phrases and allow_search else {"rows": [], "source": "", "queries": [], "errors": []}
-    rows, source, note = found["rows"], found["source"], ""
+    rows = _from_own_data(store, profile, leads, own, prospects_allowed)
+    source, note = ("your own data" if rows else ""), ""
+    found = {"rows": [], "source": "", "queries": [], "errors": []}
+    if len(rows) < MIN_OWN and phrases and allow_search:
+        found = _from_search(store, phrases, own, transports)
+        have = {r["domain"] for r in rows}
+        rows = [*rows, *[r for r in found["rows"] if r["domain"] not in have]][:MAX_COMPETITORS]
+        if found["rows"]:
+            source = f"{source} + {found['source']}" if source else found["source"]
     if not rows:
-        rows = _from_own_data(store, profile, leads, own, prospects_allowed)
-        source = "your own data" if rows else ""
-    if not rows:
-        note = ("No competitors found. " + ("The search gave no company sites. " if found["queries"] else
-                "No search API is connected: connect Brave Search under Data sources to look them up. ") +
+        note = ("No competitors found. Nothing in your own data matches these words" +
+                (" and the search gave no company sites. " if found["queries"] else
+                 ", and no search API is connected (connect Brave Search under Data sources to look further). ") +
                 "You can type the ones you know.")
-    elif source == "your own data":
-        note = "No search API is connected, so these come from companies already in your data that use the same words."
+    elif source == "your own data" and len(rows) < MIN_OWN:
+        note = "Only a few companies in your own data match; connect Brave Search under Data sources to look further."
     return {"buyer_phrases": phrases, "competitors": rows, "source": source, "queries": found["queries"],
-            "errors": found["errors"], "note": note}
+            "errors": found["errors"], "note": note, "terms": own_terms(profile)}

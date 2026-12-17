@@ -265,7 +265,7 @@ def test_profile_save_is_for_managers_and_feeds_campaigns(tmp_path):
 def test_competitors_without_a_search_api_say_so(tmp_path):
     c = make(tmp_path)
     r = c.post("/api/find-clients/competitors", json={"profile": {"name": "X", "needs": [{"key": "digital_marketing"}]}}).json()
-    assert r["competitors"] == [] and "No search API is connected" in r["note"] and r["buyer_phrases"]
+    assert r["competitors"] == [] and "no search API is connected" in r["note"] and r["buyer_phrases"]
 
 
 def test_competitors_from_a_connected_search_api_skip_directories_and_self(tmp_path):
@@ -287,6 +287,53 @@ def test_competitors_from_a_connected_search_api_skip_directories_and_self(tmp_p
                                                                   "needs": [{"key": "telecalling"}], "locations": [{"value": "Noida"}]}}).json()
     assert [x["domain"] for x in r["competitors"]] == ["rivalcalls.in"] and r["source"] == "Brave Search API"
     assert len(calls) <= 2
+
+
+PROFILE = {"name": "CallPro", "website": "https://callpro.in", "needs": [{"key": "telecalling"}], "locations": [{"value": "Noida"}]}
+
+
+def own_data_client(tmp_path, **kw):
+    c = make(tmp_path, **kw)
+    store = c.app.state.store
+    store.update("harvest_results", lambda rows: [*rows,
+        {"name": "Alpha Call Centre", "domain": "alphacc.in", "website": "https://alphacc.in", "category": "call centre", "address": "Sector 62, Noida"},
+        {"name": "Beta BPO Services", "domain": "betabpo.in", "website": "https://betabpo.in", "category": "BPO company", "address": "Pune"},
+        {"name": "Gamma Dental", "domain": "gammadental.in", "website": "https://gammadental.in", "category": "dentist", "address": "Noida"},
+        {"name": "CallPro", "domain": "callpro.in", "website": "https://callpro.in", "category": "call centre", "address": "Noida"}])
+    return c, store
+
+
+def test_competitors_come_from_own_data_first_ranked_and_without_self(tmp_path):
+    c, _ = own_data_client(tmp_path)
+    r = c.post("/api/find-clients/competitors", json={"profile": PROFILE}).json()
+    names = [x["name"] for x in r["competitors"]]
+    assert "Alpha Call Centre" in names and "Beta BPO Services" in names
+    assert "Gamma Dental" not in names and "CallPro" not in names               # unrelated and the business itself are left out
+    assert names.index("Alpha Call Centre") < names.index("Beta BPO Services")  # same city as the business ranks first
+    assert r["source"].startswith("your own data") or "harvested" in r["competitors"][0]["source"]
+    assert r["terms"] and "call centre" in r["terms"]
+
+
+def test_search_api_only_fills_up_when_own_data_is_thin(tmp_path):
+    calls = []
+
+    def http(method, url, headers, body, form):
+        calls.append(url)
+        return {"web": {"results": [{"title": "Rival Calls - Telecalling", "url": "https://rivalcalls.in/s", "description": "Outbound"}]}}
+    c, store = own_data_client(tmp_path, source_http=http)
+    store.update("integrations", lambda s: {**s, "brave_search": {"mode": "api", "values": {"api_key": "b"}}})
+    from app.sources import registry
+    if not registry.connection(registry.get("brave_search"), store.read("integrations"))["connected"]:
+        pytest.skip("brave_search saves its key differently in this build")
+    r = c.post("/api/find-clients/competitors", json={"profile": PROFILE}).json()
+    domains = [x["domain"] for x in r["competitors"]]
+    assert "alphacc.in" in domains and "rivalcalls.in" in domains and calls          # thin own data: Brave filled the list
+    assert r["source"] == "your own data + Brave Search API"
+    store.update("harvest_results", lambda rows: [*rows, *[{"name": f"Extra Call Centre {i}", "domain": f"extra{i}.in", "website": f"https://extra{i}.in",
+                                                            "category": "call centre", "address": "Noida"} for i in range(6)]])
+    calls.clear()
+    r = c.post("/api/find-clients/competitors", json={"profile": PROFILE}).json()
+    assert not calls and len(r["competitors"]) >= 4                                   # enough own data: no search credit spent
 
 
 # ---------- decision makers, add to list / campaign ----------
