@@ -138,3 +138,20 @@ def test_overpass_falls_back_to_mirrors_and_says_busy_when_all_fail():
 
     with pytest.raises(PermissionError):                                     # a refusal is not retried on the mirrors
         harvest_osm.overpass(refused, "q")
+
+
+def test_a_non_json_busy_answer_is_not_zero_results():
+    """A server that answers with a page (no `elements`) must be skipped, never read as 'found nothing'."""
+    def pages(method, url, headers, body, form):
+        return {}                                      # what the HTTP layer returns for an HTML / XML error page
+
+    with pytest.raises(OSError, match="busy or unreachable"):
+        harvest_osm.overpass(pages, "q")
+
+    seen = []
+
+    def second_ok(method, url, headers, body, form):
+        seen.append(url)
+        return {} if len(seen) == 1 else {"elements": [{"type": "node", "id": 7, "tags": {"name": "Alpha Call Centre"}}]}
+
+    assert [e["id"] for e in harvest_osm.overpass(second_ok, "q")] == [7]

@@ -40,7 +40,7 @@ export default function StepCompetitors({ state, update, setStep, work, busy }) 
         {comp && comp.competitors.length > 0 && (
           <div className="fc-scroll"><table className="fc-table"><thead><tr><th>Company</th><th>Website</th><th>What the result says</th><th>Found by</th></tr></thead>
             <tbody>{comp.competitors.map((c) => (
-              <tr key={c.domain}><td><b>{c.name}</b></td><td><a href={c.url} target="_blank" rel="noreferrer noopener">{c.domain}</a></td>
+              <tr key={c.domain || c.cin || c.name}><td><b>{c.name}</b></td><td>{c.url ? <a href={c.url} target="_blank" rel="noreferrer noopener">{c.domain}</a> : <span className="sub">not in the register</span>}</td>
                 <td className="fc-why">{c.snippet || "—"}</td><td className="fc-why">{c.source}{c.query ? ` · "${c.query}"` : ""}</td></tr>))}</tbody></table></div>
         )}
         <form className="row u-gap-8 u-mt-12" onSubmit={addMine}>

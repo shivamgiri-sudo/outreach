@@ -336,6 +336,23 @@ def test_search_api_only_fills_up_when_own_data_is_thin(tmp_path):
     assert not calls and len(r["competitors"]) >= 4                                   # enough own data: no search credit spent
 
 
+def test_competitors_also_come_from_the_company_register_by_name(tmp_path):
+    from app import company_register as R, company_register_csv as C
+    c = make(tmp_path)
+    store = c.app.state.store
+    repo = R.repo_for(store)
+    repo.upsert([C.map_record({"CIN": "U74999DL2015PTC000001", "COMPANY_NAME": "Zeta Call Centre Services Pvt Ltd", "COMPANY_STATUS": "Active",
+                               "REGISTERED_STATE": "Delhi", "REGISTERED_OFFICE_ADDRESS": "Sector 18, Noida"}),
+                 C.map_record({"CIN": "U74999DL2015PTC000002", "COMPANY_NAME": "Old Call Centre Ltd", "COMPANY_STATUS": "Strike Off",
+                               "REGISTERED_STATE": "Delhi"}),
+                 C.map_record({"CIN": "U74999DL2015PTC000003", "COMPANY_NAME": "Sunrise Dental Pvt Ltd", "COMPANY_STATUS": "Active", "REGISTERED_STATE": "Delhi"})])
+    r = c.post("/api/find-clients/competitors", json={"profile": PROFILE}).json()
+    names = [x["name"] for x in r["competitors"]]
+    assert "Zeta Call Centre Services Pvt Ltd" in names and "Old Call Centre Ltd" not in names and "Sunrise Dental Pvt Ltd" not in names
+    zeta = next(x for x in r["competitors"] if x["name"].startswith("Zeta"))
+    assert zeta["source"] == "MCA company register" and zeta["cin"] == "U74999DL2015PTC000001" and zeta["domain"] == ""
+
+
 # ---------- decision makers, add to list / campaign ----------
 def test_people_known_and_unknown(tmp_path):
     c = make(tmp_path)

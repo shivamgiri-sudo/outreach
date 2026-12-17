@@ -119,6 +119,46 @@ def _clean_domain(value: str) -> str:
     return _host(value if "//" in str(value) else f"https://{value}") if value else ""
 
 
+REGISTER_WORDS = {"call centre": ("call cent", "callcent"), "call center": ("call cent",), "bpo": ("bpo",), "kpo": ("kpo",),
+                  "telecalling": ("telecall", "tele call", "teleservice", "telemarket"), "contact centre": ("contact cent",),
+                  "contact center": ("contact cent",), "customer care": ("customer care",), "customer support": ("customer support", "customer service"),
+                  "collection agency": ("collection", "recovery"), "debt recovery": ("recovery",), "recruitment": ("recruit", "staffing", "manpower"),
+                  "staffing": ("staffing",), "back office": ("back office",), "data entry": ("data entry",),
+                  "digital marketing": ("digital marketing",), "lead generation": ("lead gen",), "outsourcing": ("outsourc",)}
+
+
+def _from_register(store, terms: list, own_name: str, city: str) -> list:
+    """Active companies in the local MCA company register (data.gov.in) whose registered NAME carries the words of this
+    business (call centre, BPO, teleservices ...). The free register has no websites or phone numbers, so these rows
+    show the company, its CIN and where it is registered; a link can be found later."""
+    try:
+        from . import company_register
+        repo = company_register.repo_for(store)
+        if not repo.q1("SELECT cin FROM mca_companies LIMIT 1"):
+            return []
+        needles = list(dict.fromkeys(w for t in terms for w in REGISTER_WORDS.get(t, ()) if len(w) >= 3))[:8]
+        if not needles:
+            return []
+        where = " OR ".join("LOWER(name) LIKE ?" for _ in needles)
+        rows = repo.q(f"SELECT cin, name, status, state, address, incorporated FROM mca_companies WHERE ({where}) "
+                      f"AND (status IS NULL OR LOWER(status) LIKE 'active%') LIMIT 400", [f"%{w}%" for w in needles])
+    except Exception:  # noqa: BLE001 - no register, or it cannot be read: not a reason to fail the whole step
+        return []
+    out = []
+    for r in rows:
+        name = str(r.get("name") or "").strip()
+        if not name or name.lower() == (own_name or "").lower():
+            continue
+        hits = sum(1 for w in needles if w in name.lower())
+        near = bool(city) and city in f"{r.get('address') or ''} {r.get('state') or ''}".lower()
+        out.append({"name": name[:80], "domain": "", "url": "", "cin": r.get("cin"),
+                    "snippet": f"CIN {r.get('cin')} · {r.get('state') or ''}{(' · since ' + str(r['incorporated'])[:4]) if r.get('incorporated') else ''}".strip(" ·"),
+                    "source": "MCA company register", "query": ", ".join(t for t in terms if any(w in name.lower() for w in REGISTER_WORDS.get(t, ())))[:60],
+                    "_score": hits + (2 if near else 0)})
+    out.sort(key=lambda r: (-r["_score"], r["name"].lower()))
+    return [{k: v for k, v in r.items() if k != "_score"} for r in out]
+
+
 def _from_own_data(store, profile: dict, leads: list, own: str, prospects_allowed: bool) -> list:
     """Companies we already hold (prospect database, harvested businesses, your leads) that describe themselves with the
     words of this business, best match first. Each company is scored by how many of the terms it matches, with a bonus
@@ -180,6 +220,10 @@ def find(store, profile: dict, leads: list, prospects_allowed: bool, transports:
     phrases = buyer_phrases(profile)
     own = _host(profile.get("website") or "")
     rows = _from_own_data(store, profile, leads, own, prospects_allowed)
+    city = ((profile.get("locations") or [{}])[0].get("value") or "").lower()
+    register = _from_register(store, own_terms(profile), profile.get("name") or "", city)
+    have = {r["name"].lower() for r in rows}
+    rows = [*rows, *[r for r in register if r["name"].lower() not in have]][:MAX_COMPETITORS]
     source, note = ("your own data" if rows else ""), ""
     found = {"rows": [], "source": "", "queries": [], "errors": []}
     if len(rows) < MIN_OWN and phrases and allow_search:

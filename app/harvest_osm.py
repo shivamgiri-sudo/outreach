@@ -93,12 +93,14 @@ def overpass(http, query: str, contact: str = "") -> list:
     reply = None
     for url in OVERPASS_MIRRORS:
         try:
-            reply = http("POST", url, agent(contact), None, {"data": query})
-            break
+            got = http("POST", url, agent(contact), None, {"data": query})
         except PermissionError:
             raise
         except OSError:
             continue
+        if isinstance(got, dict) and "elements" in got:       # a busy or broken server answers with a page, not JSON with elements
+            reply = got
+            break
     if reply is None:
         raise OSError(BUSY_MESSAGE)
     return [e for e in reply.get("elements") or [] if isinstance(e, dict) and (e.get("tags") or {}).get("name")]
